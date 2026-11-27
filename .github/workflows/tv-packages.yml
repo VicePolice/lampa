@@ -1,0 +1,177 @@
+name: Build Android TV and Samsung Tizen apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: "Lampac server URL, for example http://192.168.1.50:9118"
+        required: true
+        type: string
+        default: "http://192.168.1.50:9118"
+
+permissions:
+  contents: read
+
+jobs:
+  android-tv:
+    name: Build Android TV APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Android TV app
+        uses: actions/checkout@v4
+        with:
+          repository: VicePolice/lampac-nextgen-app
+          ref: 406e4e1fa514cae4613238f6f30b38277fc8f24a
+          path: android-app
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: android-app/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform
+        run: sdkmanager "platforms;android-34"
+
+      - name: Restore required Crosswalk library
+        shell: bash
+        working-directory: android-app
+        run: |
+          set -euo pipefail
+          aar="app/libs/xwalk_shared_library-23.53.589.4.aar"
+          curl --fail --location --retry 3 \
+            "https://raw.githubusercontent.com/j4Uq/crosswalk/0edeefb4f5593043677422e0b8ebc8634808caf0/releases/crosswalk/android/maven2/org/xwalk/xwalk_shared_library/23.53.589.4/xwalk_shared_library-23.53.589.4.aar" \
+            --output "${aar}"
+          echo "0e2e6b8795b526dd7d497eecf8070fbe852ba0b8fc5e203fa7d7332325b379d4  ${aar}" | sha256sum --check --status
+
+      - name: Build Android TV APK
+        working-directory: android-app
+        env:
+          SERVER_URL: ${{ inputs.server_url }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleLampacDebug --stacktrace "-PlampacUrl=${SERVER_URL}"
+
+      - name: Upload Android TV APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lampac-AndroidTV
+          path: android-app/app/build/outputs/apk/lampac/debug/app-lampac-debug.apk
+          if-no-files-found: error
+
+  samsung-tizen:
+    name: Build Samsung Tizen WGT
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out Lampa repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 8 for Tizen Studio
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "8"
+
+      - name: Install Tizen Web CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TIZEN_STUDIO_HOME="${RUNNER_TEMP}/tizen-studio"
+          installer="${RUNNER_TEMP}/web-cli_Tizen_Studio_4.5.1_ubuntu-64.bin"
+          mkdir -p "${TIZEN_STUDIO_HOME}"
+          curl --fail --location --retry 3 \
+            "https://download.tizen.org/sdk/Installer/tizen-studio_4.5.1/web-cli_Tizen_Studio_4.5.1_ubuntu-64.bin" \
+            --output "${installer}"
+          chmod +x "${installer}"
+          "${installer}" --accept-license "${TIZEN_STUDIO_HOME}"
+          echo "${TIZEN_STUDIO_HOME}/tools/ide/bin" >> "${GITHUB_PATH}"
+          echo "${TIZEN_STUDIO_HOME}/tools" >> "${GITHUB_PATH}"
+          echo "TIZEN_STUDIO_HOME=${TIZEN_STUDIO_HOME}" >> "${GITHUB_ENV}"
+          echo "TIZEN_DATA_HOME=${RUNNER_TEMP}/tizen-studio-data" >> "${GITHUB_ENV}"
+
+      - name: Prepare Tizen TV app for the selected server
+        env:
+          SERVER_URL: ${{ inputs.server_url }}
+        run: |
+          python3 scripts/prepare_tizen.py \
+            --server-url "${SERVER_URL}" \
+            --icon icons/lampaua-kinohub-256.png \
+            --output "${RUNNER_TEMP}/lampac-tizen"
+
+      - name: Sign and package Tizen WGT
+        shell: bash
+        env:
+          AUTHOR_CERT_BASE64: ${{ secrets.TIZEN_AUTHOR_CERT_BASE64 }}
+          AUTHOR_CERT_PASSWORD: ${{ secrets.TIZEN_AUTHOR_CERT_PASSWORD }}
+          DISTRIBUTOR_CERT_BASE64: ${{ secrets.TIZEN_DISTRIBUTOR_CERT_BASE64 }}
+          DISTRIBUTOR_CERT_PASSWORD: ${{ secrets.TIZEN_DISTRIBUTOR_CERT_PASSWORD }}
+          DISTRIBUTOR_CA_BASE64: ${{ secrets.TIZEN_DISTRIBUTOR_CA_BASE64 }}
+        run: |
+          set -euo pipefail
+          profile_dir="${TIZEN_DATA_HOME}/profile"
+          keystore_dir="${TIZEN_DATA_HOME}/keystore"
+          profile_file="${profile_dir}/profiles.xml"
+          app_dir="${RUNNER_TEMP}/lampac-tizen"
+          mkdir -p "${profile_dir}" "${keystore_dir}/author" "${keystore_dir}/distributor"
+          tizen cli-config "default.profiles.path=${profile_file}"
+
+          if [[ -n "${AUTHOR_CERT_BASE64}" || -n "${AUTHOR_CERT_PASSWORD}" || -n "${DISTRIBUTOR_CERT_BASE64}" || -n "${DISTRIBUTOR_CERT_PASSWORD}" || -n "${DISTRIBUTOR_CA_BASE64}" ]]; then
+            if [[ -z "${AUTHOR_CERT_BASE64}" || -z "${AUTHOR_CERT_PASSWORD}" || -z "${DISTRIBUTOR_CERT_BASE64}" || -z "${DISTRIBUTOR_CERT_PASSWORD}" || -z "${DISTRIBUTOR_CA_BASE64}" ]]; then
+              echo "All five Tizen signing secrets must be set together." >&2
+              exit 1
+            fi
+
+            author_cert="${keystore_dir}/author/author.p12"
+            distributor_cert="${keystore_dir}/distributor/distributor.p12"
+            distributor_ca="${keystore_dir}/distributor/distributor-ca.cer"
+            printf '%s' "${AUTHOR_CERT_BASE64}" | base64 --decode > "${author_cert}"
+            printf '%s' "${DISTRIBUTOR_CERT_BASE64}" | base64 --decode > "${distributor_cert}"
+            printf '%s' "${DISTRIBUTOR_CA_BASE64}" | base64 --decode > "${distributor_ca}"
+
+            tizen security-profiles add \
+              --name LampacTV \
+              --author "${author_cert}" \
+              --password "${AUTHOR_CERT_PASSWORD}" \
+              --dist "${distributor_cert}" \
+              --dist-password "${DISTRIBUTOR_CERT_PASSWORD}" \
+              --dist-ca "${distributor_ca}"
+            profile_name="LampacTV"
+            signing_password="${AUTHOR_CERT_PASSWORD}"
+            echo "Using the supplied Samsung TV signing profile."
+          else
+            signing_password="$(openssl rand -hex 16)"
+            tizen certificate \
+              --alias LampacCI \
+              --password "${signing_password}" \
+              --country US \
+              --state CI \
+              --city GitHub \
+              --organization VicePolice \
+              --name "GitHub Actions" \
+              --email actions@example.invalid \
+              --filename lampac-ci \
+              -- "${keystore_dir}/author"
+            tizen security-profiles add \
+              --name LampacCI \
+              --author "${keystore_dir}/author/lampac-ci.p12" \
+              --password "${signing_password}"
+            profile_name="LampacCI"
+            echo "::warning::No Samsung TV signing secrets configured. This WGT uses the SDK's default distributor certificate and may only install on an emulator. Add the TIZEN_* signing secrets for a TV-installable package."
+          fi
+
+          printf '%s\n' "${signing_password}" | \
+            tizen package --type wgt --sign "${profile_name}" -- "${app_dir}"
+          test -f "${app_dir}/Lampac.wgt"
+          mv "${app_dir}/Lampac.wgt" "${RUNNER_TEMP}/Lampac-Tizen6.wgt"
+
+      - name: Upload Samsung Tizen WGT
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lampac-Samsung-Tizen6
+          path: ${{ runner.temp }}/Lampac-Tizen6.wgt
+          if-no-files-found: error
