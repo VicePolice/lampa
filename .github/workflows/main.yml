@@ -8,6 +8,15 @@ on:
         required: true
         type: string
         default: "http://192.168.1.50:9118"
+      build_target:
+        description: "Choose which TV package to build"
+        required: true
+        type: choice
+        options:
+          - Both (APK + WGT)
+          - Android APK only
+          - Samsung Tizen WGT only
+        default: Both (APK + WGT)
 
 permissions:
   contents: read
@@ -15,6 +24,7 @@ permissions:
 jobs:
   android-tv:
     name: Build Android TV APK
+    if: inputs.build_target == 'Both (APK + WGT)' || inputs.build_target == 'Android APK only'
     runs-on: ubuntu-latest
     steps:
       - name: Check out Android TV app
@@ -66,6 +76,7 @@ jobs:
 
   samsung-tizen:
     name: Build Samsung Tizen WGT
+    if: inputs.build_target == 'Both (APK + WGT)' || inputs.build_target == 'Samsung Tizen WGT only'
     runs-on: ubuntu-22.04
     steps:
       - name: Check out Lampa repository
@@ -118,8 +129,7 @@ jobs:
           profile_file="${profile_dir}/profiles.xml"
           app_dir="${RUNNER_TEMP}/lampac-tizen"
           mkdir -p "${profile_dir}" "${keystore_dir}/author" "${keystore_dir}/distributor"
-          tizen cli-config "profiles.path=${profile_file}"
-          tizen cli-config "default.profiles.path=${profile_file}"
+          profile_name=""
 
           if [[ -n "${AUTHOR_CERT_BASE64}" || -n "${AUTHOR_CERT_PASSWORD}" || -n "${DISTRIBUTOR_CERT_BASE64}" || -n "${DISTRIBUTOR_CERT_PASSWORD}" || -n "${DISTRIBUTOR_CA_BASE64}" ]]; then
             if [[ -z "${AUTHOR_CERT_BASE64}" || -z "${AUTHOR_CERT_PASSWORD}" || -z "${DISTRIBUTOR_CERT_BASE64}" || -z "${DISTRIBUTOR_CERT_PASSWORD}" || -z "${DISTRIBUTOR_CA_BASE64}" ]]; then
@@ -127,6 +137,8 @@ jobs:
               exit 1
             fi
 
+            tizen cli-config "profiles.path=${profile_file}"
+            tizen cli-config "default.profiles.path=${profile_file}"
             author_cert="${keystore_dir}/author/author.p12"
             distributor_cert="${keystore_dir}/distributor/distributor.p12"
             distributor_ca="${keystore_dir}/distributor/distributor-ca.cer"
@@ -146,29 +158,15 @@ jobs:
             signing_password="${AUTHOR_CERT_PASSWORD}"
             echo "Using the supplied Samsung TV signing profile."
           else
-            signing_password="$(openssl rand -hex 16)"
-            tizen certificate \
-              --alias LampacCI \
-              --password "${signing_password}" \
-              --country US \
-              --state CI \
-              --city GitHub \
-              --organization VicePolice \
-              --name "GitHub Actions" \
-              --email actions@example.invalid \
-              --filename lampac-ci \
-              -- "${keystore_dir}/author"
-            tizen security-profiles add \
-              --name LampacCI \
-              --active \
-              --author "${keystore_dir}/author/lampac-ci.p12" \
-              --password "${signing_password}"
-            profile_name="LampacCI"
             echo "::warning::No Samsung TV signing secrets configured. This WGT uses the SDK's default distributor certificate and may only install on an emulator. Add the TIZEN_* signing secrets for a TV-installable package."
           fi
 
-          printf '%s\n' "${signing_password}" | \
-            tizen package --type wgt --sign "${profile_name}" -- "${app_dir}"
+          if [[ -n "${profile_name}" ]]; then
+            printf '%s\n' "${signing_password}" | \
+              tizen package --type wgt --sign "${profile_name}" -- "${app_dir}"
+          else
+            tizen package --type wgt -- "${app_dir}"
+          fi
           test -f "${app_dir}/Lampac.wgt"
           mv "${app_dir}/Lampac.wgt" "${RUNNER_TEMP}/Lampac-Tizen6.wgt"
 

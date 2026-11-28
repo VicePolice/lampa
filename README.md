@@ -27,10 +27,10 @@
 
 ## Building Android TV and Samsung Tizen apps
 
-Open **Actions → Build Android TV and Samsung Tizen apps → Run workflow** and
-enter the base URL of your Lampac server, for example `http://192.168.1.50:9118`.
-The workflow builds an Android TV APK and a Samsung Tizen 6 WGT, then uploads
-both as run artifacts.
+Open **Actions → Build Android TV and Samsung Tizen apps → Run workflow**,
+enter the base URL of your Lampac server, and choose to build both packages,
+only the Android APK, or only the Samsung Tizen 6 WGT. For example:
+`http://192.168.1.50:9118`. Each completed package is uploaded as a run artifact.
 
 The Android APK is built from the companion
 [VicePolice/lampac-nextgen-app](https://github.com/VicePolice/lampac-nextgen-app)
