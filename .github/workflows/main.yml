@@ -118,6 +118,7 @@ jobs:
           profile_file="${profile_dir}/profiles.xml"
           app_dir="${RUNNER_TEMP}/lampac-tizen"
           mkdir -p "${profile_dir}" "${keystore_dir}/author" "${keystore_dir}/distributor"
+          tizen cli-config "profiles.path=${profile_file}"
           tizen cli-config "default.profiles.path=${profile_file}"
 
           if [[ -n "${AUTHOR_CERT_BASE64}" || -n "${AUTHOR_CERT_PASSWORD}" || -n "${DISTRIBUTOR_CERT_BASE64}" || -n "${DISTRIBUTOR_CERT_PASSWORD}" || -n "${DISTRIBUTOR_CA_BASE64}" ]]; then
@@ -135,6 +136,7 @@ jobs:
 
             tizen security-profiles add \
               --name LampacTV \
+              --active \
               --author "${author_cert}" \
               --password "${AUTHOR_CERT_PASSWORD}" \
               --dist "${distributor_cert}" \
@@ -158,6 +160,7 @@ jobs:
               -- "${keystore_dir}/author"
             tizen security-profiles add \
               --name LampacCI \
+              --active \
               --author "${keystore_dir}/author/lampac-ci.p12" \
               --password "${signing_password}"
             profile_name="LampacCI"
