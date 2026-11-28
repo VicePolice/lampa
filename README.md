@@ -36,8 +36,9 @@ The Android APK is built from the companion
 [VicePolice/lampac-nextgen-app](https://github.com/VicePolice/lampac-nextgen-app)
 project. The workflow restores its pinned Crosswalk library and verifies its
 SHA-256 checksum because that library is not committed to the companion
-repository. The Tizen app shows a short Lampac welcome screen and then opens
-the entered server URL.
+repository. The Tizen WGT bundles this repository's Lampa web client and loads
+`<entered server URL>/lampainit.js` for server-specific initialization. The
+server itself is not bundled and must remain reachable by the TV.
 
 To sign a WGT for a physical Samsung TV, add these repository Actions secrets:
 

@@ -111,6 +111,7 @@ jobs:
         run: |
           python3 scripts/prepare_tizen.py \
             --server-url "${SERVER_URL}" \
+            --web-root . \
             --icon icons/lampaua-kinohub-256.png \
             --output "${RUNNER_TEMP}/lampac-tizen"
 
@@ -167,8 +168,8 @@ jobs:
           else
             tizen package --type wgt -- "${app_dir}"
           fi
-          test -f "${app_dir}/Lampac.wgt"
-          mv "${app_dir}/Lampac.wgt" "${RUNNER_TEMP}/Lampac-Tizen6.wgt"
+          test -f "${app_dir}/Lampa.wgt"
+          mv "${app_dir}/Lampa.wgt" "${RUNNER_TEMP}/Lampac-Tizen6.wgt"
 
       - name: Upload Samsung Tizen WGT
         uses: actions/upload-artifact@v4
