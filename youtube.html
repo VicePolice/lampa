@@ -42,6 +42,42 @@
 </head>
 <body>
     <div id="player"></div>
+    <script>/* LAMPAUA_BRIDGE_DIAGNOSTICS */
+(function bridgeDiagnosticsRuntime() {
+  var timers = [];
+  var id = (/bridgeId=([^&#]+)/.exec(location.href) || [])[1] || '';
+  function safe(text) {
+    return String(text || '').replace(/https?:\/\/[^\s"'<>]+/g, function (url) { return url.split('?')[0]; }).slice(0, 180);
+  }
+  function emit(phase, extra) {
+    try {
+      var data = { phase: phase, build: '2026.12.04.1', apiLoaded: !!(window.YT && window.YT.loaded),
+        apiPlayer: !!(window.YT && window.YT.Player), player: !!window.player, ready: !!window.ready };
+      if (window.player && window.ready) {
+        data.state = window.player.getPlayerState();
+        data.time = window.player.getCurrentTime();
+        data.duration = window.player.getDuration();
+      }
+      if (extra) data.detail = extra;
+      parent.postMessage({ bridgeId: id, type: 'diagnostic', data: data }, '*');
+    } catch (e) {}
+  }
+  function clear() { for (var i = 0; i < timers.length; i++) clearTimeout(timers[i]); timers = []; }
+  window.__lampauaBridgeDiag = { emit: emit, clear: clear };
+  window.addEventListener('error', function (event) {
+    var target = event.target || {};
+    emit(target.src ? 'resource_error' : 'javascript_error', {
+      message: safe(event.message), resource: safe(target.src || event.filename), line: event.lineno || 0
+    });
+  }, true);
+  window.addEventListener('unhandledrejection', function (event) {
+    emit('promise_error', { message: safe(event.reason && event.reason.message || event.reason) });
+  }, false);
+  emit('document_loaded', { protocol: location.protocol, referrerPresent: !!document.referrer, referrerPolicy: document.referrerPolicy || '' });
+  timers.push(setTimeout(function () { emit('status_10s'); }, 10000));
+  timers.push(setTimeout(function () { emit('status_30s'); }, 30000));
+})();
+    </script>
 
     
     <script>
@@ -121,6 +157,7 @@
 		}
 
 		window.onYouTubeIframeAPIReady = function(){
+            window.__lampauaBridgeDiag.emit('api_callback')
 			if(player) return
 
 			player = new YT.Player('player', {
@@ -141,6 +178,7 @@
 				events: {
 					onReady: function(){
 						ready = true
+                        window.__lampauaBridgeDiag.emit('player_ready')
 						send('ready')
 						tick()
 						startTimer()
@@ -151,12 +189,16 @@
 					onPlaybackQualityChange: function(event){
 						send('qualityChange', { quality: event.data })
 					},
-					onError: function(event){
+					onAutoplayBlocked: function(){
+                        window.__lampauaBridgeDiag.emit('autoplay_blocked')
+                    },
+                    onError: function(event){
 						send('error', { error: event.data })
 					}
 				}
 			})
 
+            window.__lampauaBridgeDiag.emit('player_constructed')
 			resize()
 		}
 
@@ -165,6 +207,10 @@
 
 			var type = event.data.type
 			var data = event.data.data
+            if(type === 'init' || type === 'play' || type === 'pause' || type === 'destroy'){
+                window.__lampauaBridgeDiag.emit('command_' + type)
+                if(type === 'destroy') window.__lampauaBridgeDiag.clear()
+            }
 
 			if(type === 'init'){
 				if(player && ready && typeof data.volume === 'number'){
@@ -224,7 +270,7 @@
 
     </script>
     <!-- Temporary LampaUa workaround: Siaivo PR #34; remove when upstream bridge test passes. -->
-    <script src="https://www.youtube.com/iframe_api"></script>
+    <script src="https://www.youtube.com/iframe_api" onload="window.__lampauaBridgeDiag.emit('api_script_loaded')" onerror="window.__lampauaBridgeDiag.emit('api_script_error')"></script>
     <script>
         if(window.YT && typeof window.YT.ready === 'function'){
             window.YT.ready(window.onYouTubeIframeAPIReady)
